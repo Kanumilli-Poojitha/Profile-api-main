@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+.npm
+
+# Build output
+dist/
+build/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+pino*.log
+
+# Coverage
+coverage/
+.nyc_output/
+
+# Prisma
+prisma/migrations/.gitkeep
+
+# Docker
+.docker/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Test
+jest-coverage/
+
+# TypeScript
+*.tsbuildinfo
+
+# OS
+.DS_Store

@@ -1,5 +1,6 @@
 import swaggerJsdoc from 'swagger-jsdoc';
 import { env } from './env';
+import path from 'path';
 
 const options: swaggerJsdoc.Options = {
   definition: {
@@ -289,7 +290,10 @@ const options: swaggerJsdoc.Options = {
       },
     },
   },
-  apis: ['./src/routes/*.ts', './src/controllers/*.ts'],
+  apis: [
+  path.join(__dirname, '../routes/*.js'),
+  path.join(__dirname, '../controllers/*.js'),
+],
 };
 
 export const swaggerSpec = swaggerJsdoc(options);

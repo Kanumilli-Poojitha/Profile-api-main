@@ -1,5 +1,5 @@
 import axios, { AxiosInstance, AxiosError } from 'axios';
-import rax from 'retry-axios';
+import * as rax from "retry-axios";
 import { env } from '../config/env';
 import { logger } from '../config/logger';
 

@@ -1,66 +1,76 @@
-# ──────────────────────────────────────────────────────
+# ------------------------------------------------------
 # Stage 1: Builder
-# ──────────────────────────────────────────────────────
-FROM node:20-alpine AS builder
+# ------------------------------------------------------
+FROM node:20-bookworm-slim AS builder
 
 WORKDIR /app
 
-# Install dependencies first (better layer caching)
-COPY package*.json ./
-COPY prisma ./prisma/
-
-RUN npm ci --only=production=false
-
-# Copy source and build
-COPY tsconfig.json ./
-COPY src ./src/
-
-# Generate Prisma client
-RUN npx prisma generate
-
-# Build TypeScript
-RUN npm run build
-
-# ──────────────────────────────────────────────────────
-# Stage 2: Production Runtime
-# ──────────────────────────────────────────────────────
-FROM node:20-alpine AS production
-
-# Install curl for health checks
-RUN apk add --no-cache curl dumb-init
-
-WORKDIR /app
-
-# Create non-root user for security
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S nodejs -u 1001
+# Install system dependencies required by Prisma
+RUN apt-get update && \
+    apt-get install -y openssl && \
+    rm -rf /var/lib/apt/lists/*
 
 # Copy package files
 COPY package*.json ./
 COPY prisma ./prisma/
 
-# Install only production dependencies
-RUN npm ci --only=production && \
-    npx prisma generate
+# Install all dependencies
+RUN npm ci
 
-# Copy compiled output from builder
+# Copy source code
+COPY tsconfig.json ./
+COPY src ./src/
+
+# Generate Prisma Client
+RUN npx prisma generate
+
+# Build TypeScript
+RUN npm run build
+
+# ------------------------------------------------------
+# Stage 2: Production
+# ------------------------------------------------------
+FROM node:20-bookworm-slim AS production
+
+WORKDIR /app
+
+# Install runtime dependencies
+RUN apt-get update && \
+    apt-get install -y curl dumb-init openssl && \
+    rm -rf /var/lib/apt/lists/*
+
+# Create non-root user
+RUN groupadd -r nodejs && \
+    useradd -r -g nodejs nodejs
+
+# Copy package files
+COPY package*.json ./
+COPY prisma ./prisma/
+
+# Install production dependencies
+RUN npm ci --omit=dev
+
+# Generate Prisma Client
+RUN npx prisma generate
+
+# Copy compiled application
 COPY --from=builder /app/dist ./dist
 
-# Copy entrypoint script
+# Copy entrypoint
 COPY docker-entrypoint.sh ./
 RUN chmod +x docker-entrypoint.sh
 
-# Change ownership
+# Set ownership
 RUN chown -R nodejs:nodejs /app
 
 USER nodejs
 
-EXPOSE 3000
-
 ENV NODE_ENV=production
 
+EXPOSE 3000
+
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-  CMD curl -f http://localhost:3000/health || exit 1
+    CMD curl -f http://localhost:3000/health || exit 1
 
 ENTRYPOINT ["dumb-init", "--"]
 CMD ["./docker-entrypoint.sh"]

@@ -1,0 +1,101 @@
+version: '3.9'
+
+services:
+  # ─── MySQL Database ───────────────────────────────────────────────────────────
+  mysql:
+    image: mysql:8.0
+    container_name: user-profile-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-userprofiledb}
+      MYSQL_USER: ${MYSQL_USER:-user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-password}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./scripts/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-rootpassword}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - app-network
+
+  # ─── Mock Enrichment Service ──────────────────────────────────────────────────
+  mock-service:
+    build:
+      context: .
+      dockerfile: mock-service/Dockerfile
+    container_name: user-profile-mock-service
+    restart: unless-stopped
+    environment:
+      MOCK_SERVICE_PORT: ${MOCK_SERVICE_PORT:-4000}
+      MOCK_FAILURE_RATE: ${MOCK_FAILURE_RATE:-0.3}
+      MOCK_DELAY_MS: ${MOCK_DELAY_MS:-200}
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - app-network
+
+  # ─── Main API ─────────────────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: user-profile-api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      API_PREFIX: /api
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      DATABASE_URL: mysql://${MYSQL_USER:-user}:${MYSQL_PASSWORD:-password}@mysql:3306/${MYSQL_DATABASE:-userprofiledb}
+      ENRICHMENT_SERVICE_URL: http://mock-service:4000
+      ENRICHMENT_TIMEOUT_MS: 5000
+      RETRY_MAX_ATTEMPTS: 3
+      RETRY_BASE_DELAY_MS: 300
+      RETRY_MAX_DELAY_MS: 5000
+      CB_FAILURE_THRESHOLD: 50
+      CB_RESET_TIMEOUT_MS: 30000
+      CB_HALF_OPEN_SUCCESS_THRESHOLD: 2
+      CB_TIMEOUT_MS: 5000
+      CB_VOLUME_THRESHOLD: 5
+      RATE_LIMIT_WINDOW_MS: 60000
+      RATE_LIMIT_MAX_REQUESTS: 100
+    ports:
+      - "3000:3000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mock-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    networks:
+      - app-network
+    volumes:
+      - api_logs:/app/logs
+
+volumes:
+  mysql_data:
+    driver: local
+  api_logs:
+    driver: local
+
+networks:
+  app-network:
+    driver: bridge
